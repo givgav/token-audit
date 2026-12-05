@@ -15,6 +15,16 @@ To use a file you already have permission to read, pass its path explicitly:
 
 Use `-` to read from standard input. **Do not upload real session logs when reporting a bug:** they may contain prompts, code, paths, or credentials. Create a synthetic example instead.
 
+## See changes across a session
+
+    python3 token_audit.py --series examples/synthetic.jsonl
+
+The optional `snapshot_intervals` array contains only numeric increases between
+consecutive, distinct snapshots. The first snapshot is a baseline, repeated
+snapshots are omitted, and output-only changes still appear. The array does
+not include timestamps, paths, prompts, or per-request measurements. Its
+order matches the input file; gaps between observations are unknown.
+
 ## What the numbers mean
 
 - Totals come from the last reported cumulative snapshot, not from adding every snapshot.

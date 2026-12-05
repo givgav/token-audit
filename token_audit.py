@@ -57,10 +57,11 @@ def usage_events(lines):
             raise AuditError(f"line {line_number}: {exc}") from None
 
 
-def audit(lines):
+def audit(lines, *, include_series=False):
     previous = None
     samples = changes = 0
     peak_growth = None
+    series = [] if include_series else None
     for line_number, current in usage_events(lines):
         samples += 1
         if previous is not None:
@@ -73,10 +74,20 @@ def audit(lines):
                 changes += 1
                 growth = current.input - previous.input
                 peak_growth = growth if peak_growth is None else max(peak_growth, growth)
+                if series is not None:
+                    cached, uncached, output = (
+                        new - old for new, old in zip(current.buckets(), previous.buckets())
+                    )
+                    series.append({
+                        "input_token_increase": growth,
+                        "cached_input_token_increase": cached,
+                        "uncached_input_token_increase": uncached,
+                        "output_token_increase": output,
+                    })
         previous = current
     if previous is None:
         raise AuditError("no cumulative token snapshots found")
-    return {
+    report = {
         "input_tokens": previous.input,
         "cached_input_tokens": previous.cached,
         "uncached_input_tokens": previous.input - previous.cached,
@@ -88,18 +99,23 @@ def audit(lines):
         "changes_between_snapshots": changes,
         "largest_input_increase_between_snapshots": peak_growth,
     }
+    if series is not None:
+        report["snapshot_intervals"] = series
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", help="one Codex rollout JSONL file, or - for stdin")
+    parser.add_argument("--series", action="store_true",
+                        help="include numeric changes between distinct snapshots")
     args = parser.parse_args()
     try:
         if args.log == "-":
-            report = audit(sys.stdin)
+            report = audit(sys.stdin, include_series=args.series)
         else:
             with Path(args.log).open(encoding="utf-8") as lines:
-                report = audit(lines)
+                report = audit(lines, include_series=args.series)
     except AuditError as exc:
         parser.exit(2, f"token-audit: {exc}\n")
     except (OSError, UnicodeError):
