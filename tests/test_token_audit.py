@@ -52,6 +52,30 @@ class AuditTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "^line 2: invalid JSON$"):
             audit(["{}", "private content not JSON"])
 
+    def test_series_uses_observed_intervals_only(self):
+        report = audit([event(50, 20, 2), event(50, 20, 2),
+                        event(90, 50, 5), event(90, 50, 9)], include_series=True)
+        self.assertEqual(report["snapshot_intervals"], [
+            {"input_token_increase": 40, "cached_input_token_increase": 30,
+             "uncached_input_token_increase": 10, "output_token_increase": 3},
+            {"input_token_increase": 0, "cached_input_token_increase": 0,
+             "uncached_input_token_increase": 0, "output_token_increase": 4},
+        ])
+
+    def test_series_empty_with_only_one_snapshot(self):
+        self.assertEqual(audit([event(50, 20, 2)], include_series=True)["snapshot_intervals"], [])
+
+    def test_cli_series_omits_raw_text_and_metadata(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "token_audit.py"), "--series", "-"],
+            input='{"type":"session_meta","payload":{"id":"fixture-private"}}\n'
+                  + event(10, 4, 1) + "\n" + event(14, 8, 3),
+            capture_output=True, text=True, check=True,
+        )
+        self.assertNotIn("fixture-private", result.stdout)
+        self.assertEqual(json.loads(result.stdout)["snapshot_intervals"][0][
+            "cached_input_token_increase"], 4)
+
     def test_cli_stdin(self):
         result = subprocess.run([sys.executable, str(ROOT / "token_audit.py"), "-"],
                                 input=event(25, 20, 1), capture_output=True,
